@@ -54,6 +54,10 @@ allocates no path-sized array. Threads retain Philox state inside the fused
 kernel, and the reduction reads contiguous per-field block partials. The final
 aggregate has three 8-byte fields.
 
+The naive engine copies into pageable host memory. CUDA may block the host
+during that device-to-host transfer despite the asynchronous API call. The
+primary wall-clock measurement includes the transfer and subsequent CPU reduction.
+
 The optimized engine uses `curand_normal2_double`. Philox also offers
 `curand_normal4()`, whose `float4` output would change input precision even if
 payoffs were evaluated in double. The primary comparison uses the double

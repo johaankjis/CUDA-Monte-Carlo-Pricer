@@ -1,3 +1,4 @@
+#include "build_provenance.hpp"
 #include "pricer/cuda.hpp"
 #include "pricer/detail/pricing.hpp"
 #include "pricer/pricing.hpp"
@@ -42,6 +43,18 @@ void write_string(std::string_view value) {
         }
     }
     std::cout << '"';
+}
+
+void write_record_start(std::string_view status) {
+    std::cout << "{\"schema_version\":1,\"status\":";
+    write_string(status);
+    std::cout << ",\"commit\":";
+    if (pricer::build::commit[0] == '\0') {
+        std::cout << "null";
+    } else {
+        write_string(pricer::build::commit);
+    }
+    std::cout << ",\"dirty\":" << pricer::build::dirty_json;
 }
 
 std::uint64_t parse_count(const std::string& value) {
@@ -127,7 +140,8 @@ void write_trial(const Request& request, const pricer::CudaTrial& trial, double 
     const auto& o = request.option;
     const auto& result = trial.result;
     const bool monte_carlo = request.backend != "black_scholes";
-    std::cout << "{\"schema_version\":1,\"status\":\"ok\",\"backend\":";
+    write_record_start("ok");
+    std::cout << ",\"backend\":";
     write_string(request.backend);
     std::cout << ",\"timing_scope\":\"" << (benchmark ? "warm_invocation" : "one_shot")
               << "\",\"trial_index\":" << index
@@ -217,7 +231,8 @@ void run(const Request& request, bool benchmark) {
 }
 
 void write_error(const char* status, const std::exception& error) {
-    std::cout << "{\"schema_version\":1,\"status\":\"" << status << "\",\"error\":";
+    write_record_start(status);
+    std::cout << ",\"error\":";
     write_string(error.what());
     std::cout << "}\n";
 }
@@ -243,8 +258,8 @@ int main(int argc, char** argv) {
 #else
             const char* cuda_enabled = "false";
 #endif
-            std::cout << "{\"schema_version\":1,\"status\":\"ok\",\"cuda_enabled\":"
-                      << cuda_enabled << "}\n";
+            write_record_start("ok");
+            std::cout << ",\"cuda_enabled\":" << cuda_enabled << "}\n";
             return 0;
         }
         if (command != "price" && command != "benchmark") {

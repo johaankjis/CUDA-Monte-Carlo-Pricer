@@ -14,6 +14,14 @@ target_include_directories(pricer_cpu PUBLIC include)
 
 add_executable(pricer src/main.cpp)
 target_link_libraries(pricer PRIVATE pricer_cpu)
+set(provenance_header "${CMAKE_CURRENT_BINARY_DIR}/generated/build_provenance.hpp")
+add_custom_target(pricer_build_provenance
+    COMMAND "${CMAKE_COMMAND}" "-Dsource_dir=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-Doutput=${provenance_header}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildProvenance.cmake"
+    BYPRODUCTS "${provenance_header}"
+    VERBATIM)
+add_dependencies(pricer pricer_build_provenance)
+target_include_directories(pricer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 
 if(PRICER_ENABLE_CUDA)
     if(NOT CMAKE_CUDA_ARCHITECTURES)

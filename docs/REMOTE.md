@@ -80,6 +80,15 @@ ctest --test-dir build/cpu --output-on-failure --output-junit "$PWD/artifacts/cp
 cmake -S . -B build/cuda -DCMAKE_BUILD_TYPE=Release -DPRICER_ENABLE_CUDA=ON \
   -DPRICER_CUDA_LINEINFO=ON -DCMAKE_CUDA_ARCHITECTURES="$arch"
 cmake --build build/cuda --parallel
+./build/cuda/pricer info > artifacts/build-info.json
+python3 - "$revision" <<'PY'
+import json
+import sys
+with open("artifacts/build-info.json") as source:
+    info = json.load(source)
+if info["commit"] != sys.argv[1] or info["dirty"] is not False:
+    raise SystemExit("Build provenance does not match the exact source archive")
+PY
 ctest --test-dir build/cuda --output-on-failure --output-junit "$PWD/artifacts/cuda-build-tests.xml"
 ctest --test-dir build/cuda -L gpu --no-tests=error --output-on-failure \
   --output-junit "$PWD/artifacts/gpu-tests.xml"

@@ -3,6 +3,12 @@
 `pricer info` emits a JSON object with `schema_version: 1`, `status: "ok"` and
 `cuda_enabled`. This reports build support. It does not probe the GPU.
 
+Every JSON record includes `commit` and `dirty`. A Git checkout records the
+full commit SHA and worktree status at build time. An intact exact-commit Git
+archive embeds its commit SHA and reports `dirty: false`. If provenance cannot
+be determined, the corresponding field is `null`. Rebuild after updating a
+checkout so the executable reflects its source.
+
 `pricer price` and `pricer benchmark` accept these flags:
 
 | Flag | Values or default |
