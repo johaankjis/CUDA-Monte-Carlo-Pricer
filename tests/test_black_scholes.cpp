@@ -71,9 +71,6 @@ void test_zero_maturity() {
 void test_zero_volatility() {
     // Zero vol, ITM call: deterministic forward, discount payoff
     pricer::OptionSpec spec{pricer::OptionKind::Call, 100.0, 90.0, 1.0, 0.05, 0.0, 0.0};
-    const double expected = 100.0 * std::exp(0.05) - 90.0;
-    const double discounted = expected * std::exp(-0.05);
-    // Actually S*exp((r-q)*T) - K discounted: exp(-rT)*(S*exp((r-q)*T) - K) = S*exp(-qT) - K*exp(-rT)
     const double exact = 100.0 * std::exp(0.0) - 90.0 * std::exp(-0.05);
     require_near(pricer::black_scholes(spec), exact, 1e-10, "zero vol ITM call");
 

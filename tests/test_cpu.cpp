@@ -14,10 +14,6 @@ pricer::OptionSpec atm_call() {
     return {pricer::OptionKind::Call, 100.0, 100.0, 1.0, 0.05, 0.0, 0.2};
 }
 
-pricer::OptionSpec atm_put() {
-    return {pricer::OptionKind::Put, 100.0, 100.0, 1.0, 0.05, 0.0, 0.2};
-}
-
 // Representative call/put cases with adequate expected nonzero payoffs
 pricer::OptionSpec representative_call() {
     return {pricer::OptionKind::Call, 100.0, 100.0, 1.0, 0.05, 0.0, 0.2};
