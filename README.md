@@ -1,10 +1,14 @@
-# From CPU to CUDA: Accelerating Monte Carlo Option Pricing
+# From CPU to CUDA: Accelerating Monte Carlo Option Pricing by 46×
 
 Monte Carlo pricing estimates an option's value by averaging discounted payoffs
 across simulated market outcomes. Every path can be evaluated independently,
 which makes terminal-price sampling a natural GPU workload. This project uses
 the same European option model in three C++17 pricing engines to measure how RNG,
 memory traffic and aggregation affect end-to-end performance.
+
+On a Colab Tesla T4, the optimized engine priced 10 million paths in **12.54 ms**
+median warm wall time. That was **46.54×** faster than the sequential CPU and
+**9.35×** faster than the naive CUDA engine on the same host.
 
 ## Financial model
 
@@ -77,26 +81,98 @@ records. The `price` CLI measures one-shot latency including construction and
 teardown. Neither timing scope includes starting the process or calculating the
 analytical reference.
 
+Each trial's throughput is `paths / wall_seconds`; the reported throughput is
+the median of those per-trial rates. It is not necessarily `paths / median wall
+time`, especially for a multimodal timing distribution. Speedups are ratios of
+median warm wall times for the same path count. The figures show medians with
+p10–p90 error bars where applicable.
+
 GPU event time covers the device work queued between events. For the naive
-engine it brackets cuRAND generation and the payoff kernel. For the optimized
-engine it includes Philox initialization inside the fused kernel and subsequent
-device reductions. The end-to-end comparison uses synchronized wall time.
-Device time and profiler replay time serve different purposes.
+engine it brackets cuRAND generation and the payoff kernel. The generator seed
+and offset are set before the start event, and the host copy and reduction follow
+the stop event. For the optimized engine the event interval includes Philox
+initialization inside the fused kernel and subsequent device reductions. The
+end-to-end comparison uses synchronized wall time.
 
 The measured source revision is
 [`a49a57fa54a9ec20f3323bf7dff084e8b288784b`](https://github.com/johaankjis/CUDA-Monte-Carlo-Pricer/commit/a49a57fa54a9ec20f3323bf7dff084e8b288784b).
-The results archive is needed to independently verify the benchmark and profiler
-captures before publishing numerical results.
+The [original results ZIP](results/t4-colab/pricer-results-a49a57fa54a9ec20f3323bf7dff084e8b288784b.zip)
+contains the raw JSONL, test reports, environment, and all three Nsight reports.
+The [evidence manifest](results/t4-colab/manifest.json) records its checksum, the
+exact source archive checksum, run ID, and derived files.
+
+## Measured results
+
+The Colab runtime reported a Tesla T4 with driver 580.82.07, CUDA 13.0.88 and a
+2.00 GHz Xeon with two visible logical CPUs. The benchmark used the sequential
+CPU engine on that same host. The CPU-only, CUDA-build, and GPU-labelled test
+reports all passed. All 120 trials match the source commit and report a clean
+build.
+
+| Paths | CPU median (ms) | Naive CUDA median (ms) | Optimized CUDA median (ms) | Optimized vs CPU | Optimized vs naive |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 0.600 | 0.350 | 0.054 | 11.08× | 6.46× |
+| 100,000 | 5.725 | 1.141 | 0.251 | 22.80× | 4.55× |
+| 1,000,000 | 57.634 | 10.190 | 1.241 | 46.44× | 8.21× |
+| 10,000,000 | 583.684 | 117.252 | 12.542 | 46.54× | 9.35× |
+
+![Warm invocation time and throughput by path count](results/t4-colab/performance.svg)
+
+The highest case-median throughput was **809.8 million paths/s** at 10 million
+paths. The fastest individual trial reached 911.2 million paths/s. At that size,
+optimized wall time had a p10–p90 range of 10.98–15.17 ms. Event time tracked the
+same shift during the ten consecutive trials. The run did not record enough
+telemetry to explain the shift. The [recomputed table](results/t4-colab/summary.csv)
+includes the full spread, setup time, event time and accuracy statistics.
+
+The separate GPU setup observations ranged from 161.5 to 353.2 ms for naive CUDA
+and 154.2 to 211.7 ms for optimized CUDA. Setup includes session construction
+and can include first-use CUDA initialization. It is recorded once per case and
+excluded from warm timings. The benchmark does not establish a cold-start
+speedup.
+
+At one million paths, the naive event interval was marginally shorter than the
+optimized interval (1.189 vs 1.224 ms), yet the naive warm invocation took
+10.190 ms. At ten million paths, the median of naive wall time minus same-trial
+event time was 94.20 ms, versus 0.021 ms for optimized CUDA. Two source-level
+differences are consistent with that residual. The naive engine copies the full
+80 MB payoff array and aggregates on the CPU. The optimized engine copies a
+24-byte aggregate after reducing on the GPU. The residual covers several kinds
+of host-side work and cannot quantify the copy and CPU reduction separately.
+
+## What Nsight Compute shows
+
+Nsight Compute 2025.3.1 captured the naive payoff, fused Philox/payoff, and two
+hierarchical reduction launches at 1,048,576 paths. Nsight's
+`dram__bytes.sum.per_second` metric was 17.55 Mbyte/s for the fused kernel and
+10.02 Gbyte/s for the naive payoff kernel. These are rates over different kernels
+with different work and durations, not total byte counts or end-to-end bandwidth.
+The direction is consistent with replacing path-sized arrays with block partials.
+The fused kernel also generates normals and reduces moments; the naive capture
+excludes cuRAND generation, the host copy, and the CPU reduction.
+
+The fused launch uses 65 registers per thread. Registers limited it to three
+resident blocks per SM, with 75% theoretical and 69.26% achieved occupancy.
+The report recorded zero local memory spilling requests. This warrants a
+controlled block-size experiment, with end-to-end timings and resource metrics
+for each build. See the [profiler findings and CSV exports](docs/PROFILING.md).
 
 ## Numerical accuracy and limitations
 
 The CPU and GPU test suites check analytical fixtures, deterministic branches,
 invalid input, and agreement with Black–Scholes in units of estimated standard
 error. GPU tests also verify path counts near launch boundaries and same-seed
-reproducibility for a fixed backend and launch geometry. The portfolio analysis
-will report confidence-interval hits as a descriptive count. Seeds are reused
-across path counts, so those hits do not form an independent binomial coverage
-experiment. Rare payoffs can also make the normal approximation unreliable.
+reproducibility for a fixed backend and launch geometry.
+
+![Absolute pricing error and estimated standard error by path count](results/t4-colab/convergence.svg)
+
+The analytical price was inside **118 of 120** approximate 95% intervals. The
+two misses were the optimized 10,000-path case at seed 44 (2.11 standard errors)
+and the naive 1,000,000-path case at seed 42 (2.21 standard errors). Each engine's
+median reported standard error fell from about 0.147 at 10,000 paths to about
+0.00465 at 10 million paths, consistent with `1/sqrt(N)` scaling. The hit rate
+is descriptive. Seeds are reused across path counts and the samples can be
+dependent. The normal approximation can also be unreliable for rare payoffs.
 
 A comparison of the two complete CUDA engines combines changes in RNG,
 intermediate arrays, launch structure, transfer volume and aggregation
@@ -117,16 +193,28 @@ ctest --test-dir build/cpu --output-on-failure
 ./build/cpu/pricer price --backend cpu --paths 1000000 --seed 42
 ```
 
-For GPU reproduction, use [the Colab handoff and remote instructions](docs/REMOTE.md)
-at the measured revision. Run the CPU and CUDA test suites, collect the
-unprofiled benchmark trials, then collect Nsight Compute reports separately.
-Download the exported artifacts before the runtime disconnects.
+For GPU reproduction, use the preserved
+[Colab notebook](notebooks/CUDA_pricer_Colab_handoff.ipynb) and
+[exact source archive](results/t4-colab/source/pricer-a49a57fa54a9ec20f3323bf7dff084e8b288784b.tar.gz).
+Verify the archive against its
+[SHA-256 checksum](results/t4-colab/source/pricer-a49a57fa54a9ec20f3323bf7dff084e8b288784b.sha256),
+then open the notebook in Colab with an NVIDIA GPU runtime and upload the archive.
+The notebook runs the CPU and CUDA tests and unprofiled benchmarks before
+collecting Nsight Compute captures. Download the resulting artifacts before
+disconnecting. The [remote instructions](docs/REMOTE.md) and
+[shell runner](scripts/pricer_remote.sh) cover other Linux CUDA hosts.
 
-After extracting the results ZIP into a new directory, rebuild the summary and
-figures from its per-case JSONL files. Install matplotlib in the analysis
-environment to enable figure export.
+To rebuild the published summary, profiler table, and figures, extract the raw
+results ZIP and run the auditor. Install matplotlib in the analysis environment
+to enable figure export. The output directory must not already exist. Use a
+fresh Nsight export directory from [the profiling instructions](docs/PROFILING.md)
+in place of `results/t4-colab/profile` to reproduce the profiler CSVs as well.
 
 ```bash
-python3 benchmarks/analyze.py extracted/artifacts derived-t4 \
-  --commit a49a57fa54a9ec20f3323bf7dff084e8b288784b --figures
+python3 -m zipfile -e \
+  results/t4-colab/pricer-results-a49a57fa54a9ec20f3323bf7dff084e8b288784b.zip \
+  /tmp/pricer-t4-results
+python3 benchmarks/analyze.py /tmp/pricer-t4-results/artifacts /tmp/pricer-derived \
+  --commit a49a57fa54a9ec20f3323bf7dff084e8b288784b \
+  --profile-dir results/t4-colab/profile --figures
 ```

@@ -3,6 +3,7 @@
 import argparse
 import csv
 from collections import defaultdict
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -154,12 +155,101 @@ def summarize(groups):
     return rows
 
 
+def audit_exports(results, revision, groups, summary):
+    environment = json.loads((results / "environment.json").read_text())
+    check(environment["source_commit"] == revision, "environment revision mismatch")
+    raw = {(paths, backend, row["trial_index"]): row for (paths, backend), trials in groups.items()
+           for row in trials}
+    merged = [json.loads(line) for line in (results / "trials.jsonl").read_text().splitlines()]
+    check(len(merged) == len(raw), "merged trial count differs from raw records")
+    for row in merged:
+        key = (row["paths"], row["backend"], row["trial_index"])
+        source = raw.pop(key)
+        check(all(row[field] == value for field, value in source.items()),
+              f"merged trial differs from raw record: {key}")
+        check(row["run_id"] == environment["run_id"] and row["source_commit"] == revision and
+              row["source_archive_sha256"] == environment["source_archive_sha256"] and
+              row["exit_code"] == 0, f"merged trial provenance mismatch: {key}")
+    expected = {(row["paths"], row["backend"]): row for row in summary}
+    aliases = {"median_ms": "median_wall_ms", "p10_ms": "p10_wall_ms",
+               "p90_ms": "p90_wall_ms", "paths_per_second": "median_paths_per_second"}
+    with (results / "summary.csv").open(newline="") as exported:
+        for row in csv.DictReader(exported):
+            key = (int(row["paths"]), row["backend"])
+            derived = expected.pop(key)
+            check(all(approximately(float(value), derived[aliases.get(field, field)])
+                      for field, value in row.items() if field not in ("paths", "backend")),
+                  f"Colab summary differs from recomputed summary: {key}")
+    check(not expected, "Colab summary omitted cases")
+    return environment
+
+
+def profile_summary(directory):
+    """Extract publication metrics from Nsight Compute raw CSV exports."""
+    files = sorted(directory.glob("*.csv"))
+    check(files, f"{directory}: no Nsight Compute CSV exports")
+    rows = []
+    for file in files:
+        with file.open(newline="") as source:
+            reader = csv.reader(source)
+            try:
+                headers = next(reader)
+                units = next(reader)
+            except StopIteration as error:
+                raise ValueError(f"{file}: incomplete Nsight Compute CSV") from error
+            for values in reader:
+                if not values:
+                    continue
+                metric = dict(zip(headers, values))
+                unit = dict(zip(headers, units))
+
+                def number(name):
+                    return float(metric[name].replace(",", ""))
+
+                kernel = metric["Kernel Name"].split("(", 1)[0].rsplit("::", 1)[-1]
+                max_warps = number("device__attribute_max_warps_per_multiprocessor")
+                theoretical_warps = number("sm__maximum_warps_avg_per_active_cycle")
+                rows.append({
+                    "report": file.stem,
+                    "launch_id": int(metric["ID"]),
+                    "kernel": kernel,
+                    "grid_blocks": int(number("launch__grid_size")),
+                    "threads_per_block": int(number("launch__block_size")),
+                    "profiled_duration": number("gpu__time_duration.avg"),
+                    "profiled_duration_unit": unit["gpu__time_duration.avg"],
+                    "registers_per_thread": int(number("launch__registers_per_thread")),
+                    "register_limited_blocks_per_sm": number("launch__occupancy_limit_registers"),
+                    "static_shared_memory_bytes": int(number("launch__shared_mem_per_block_static")),
+                    "theoretical_occupancy_pct": 100 * theoretical_warps / max_warps,
+                    "achieved_occupancy_pct": number(
+                        "sm__warps_active.avg.pct_of_peak_sustained_active"),
+                    "local_spilling_requests": int(number("derived__local_spilling_requests")),
+                    "dram_bytes_sum_per_second": number("dram__bytes.sum.per_second"),
+                    "dram_bytes_sum_per_second_unit": unit["dram__bytes.sum.per_second"],
+                    "waves_per_sm": number("launch__waves_per_multiprocessor"),
+                })
+    check(rows, f"{directory}: Nsight Compute CSV exports contain no kernel rows")
+    return rows
+
+
+def write_csv(path, rows):
+    with path.open("w", newline="") as output:
+        writer = csv.DictWriter(output, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def figures(rows, output):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
+    plt.rcParams.update({
+        "font.size": 10,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "svg.hashsalt": "cuda-monte-carlo-pricer",
+    })
     perf, axes = plt.subplots(1, 2, figsize=(9, 3.8), layout="constrained")
     convergence, axis = plt.subplots(figsize=(6.6, 4), layout="constrained")
     for backend in BACKENDS:
@@ -187,8 +277,15 @@ def figures(rows, output):
     axis.set_title("Median absolute pricing error (solid) and standard error (dashed)")
     axis.legend(frameon=False)
     for name, figure in (("performance", perf), ("convergence", convergence)):
-        figure.savefig(output / f"{name}.svg", bbox_inches="tight")
-        figure.savefig(output / f"{name}.png", dpi=300, bbox_inches="tight")
+        svg_path = output / f"{name}.svg"
+        figure.savefig(svg_path, bbox_inches="tight", metadata={"Date": None})
+        # Matplotlib pads SVG path lines with spaces; keep the generated files
+        # deterministic and free of trailing whitespace.
+        svg = "\n".join(line.rstrip() for line in
+                        svg_path.read_text(encoding="utf-8").splitlines())
+        svg_path.write_text(svg + "\n", encoding="utf-8")
+        figure.savefig(output / f"{name}.png", dpi=300, bbox_inches="tight",
+                       metadata={"Software": None})
         plt.close(figure)
 
 
@@ -198,19 +295,24 @@ def main():
     parser.add_argument("output", type=Path, help="new directory for derived files")
     parser.add_argument("--commit", required=True, help="exact measured source revision")
     parser.add_argument("--figures", action="store_true", help="also generate figures with matplotlib")
+    parser.add_argument("--profile-dir", type=Path,
+                        help="directory of raw Nsight Compute CSV exports to summarize")
     args = parser.parse_args()
     try:
         verified_tests = audit_build(args.results, args.commit)
         groups = load_cases(args.results, args.commit)
         rows = summarize(groups)
+        environment = audit_exports(args.results, args.commit, groups, rows)
+        profile_rows = profile_summary(args.profile_dir) if args.profile_dir else None
     except (ValueError, KeyError, TypeError, OSError, ElementTree.ParseError) as error:
         parser.exit(1, f"Audit failed: {error}\n")
     args.output.mkdir(parents=True, exist_ok=False)
-    with (args.output / "summary.csv").open("w", newline="") as output:
-        writer = csv.DictWriter(output, fieldnames=list(rows[0]))
-        writer.writeheader()
-        writer.writerows(rows)
+    write_csv(args.output / "summary.csv", rows)
+    if profile_rows is not None:
+        write_csv(args.output / "profile-summary.csv", profile_rows)
     audit = {"source_commit": args.commit,
+             "run_id": environment["run_id"],
+             "source_archive_sha256": environment["source_archive_sha256"],
              "verified_tests": verified_tests,
              "successful_trials": sum(row["trials"] for row in rows),
              "interval_hits": sum(row["interval_hits"] for row in rows)}

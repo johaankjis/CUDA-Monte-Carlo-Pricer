@@ -1,0 +1,5 @@
+report,launch_id,kernel,grid_blocks,threads_per_block,profiled_duration,profiled_duration_unit,registers_per_thread,register_limited_blocks_per_sm,static_shared_memory_bytes,theoretical_occupancy_pct,achieved_occupancy_pct,local_spilling_requests,dram_bytes_sum_per_second,dram_bytes_sum_per_second_unit,waves_per_sm
+naive-payoff,0,naive_discounted_payoffs,4096,256,1.825664,ms,26,8.0,0,100.0,96.166844,0,10.019719,Gbyte/s,25.6
+optimized-fused,0,philox_fused_payoffs,320,256,3.43168,ms,65,3.0,192,75.0,69.261709,0,17.549422,Mbyte/s,2.67
+optimized-reduction,0,reduce_payoff_moments,2,256,30.688,us,44,5.0,192,100.0,20.866993,0,0.96976,Gbyte/s,0.01
+optimized-reduction,1,reduce_payoff_moments,1,256,8.032,us,44,5.0,192,100.0,19.718525,0,2.601594,Gbyte/s,0.01

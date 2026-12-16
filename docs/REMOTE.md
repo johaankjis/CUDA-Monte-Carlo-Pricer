@@ -1,5 +1,12 @@
 # Exact-commit GPU handoff
 
+The publication branch includes the
+[Colab notebook](../notebooks/CUDA_pricer_Colab_handoff.ipynb) and the
+[portable shell runner](../scripts/pricer_remote.sh). The notebook is the
+complete Colab workflow. The runner exposes `archive`, `build`, `benchmark`, and
+`profile` commands for other Linux CUDA hosts; run `archive` from a Git checkout
+and the other commands from the extracted `pricer-<full-SHA>` source directory.
+
 The accepted planning documents describe the initial design. Milestone 2 uses
 Git archives for source transfer and the decimal path-count matrix below.
 Nothing in the run needs a GitHub account or access to the ZimaOS filesystem.
