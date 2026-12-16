@@ -164,6 +164,12 @@ void test_dividend_yield() {
     require(pp1 > pp0, "dividend yield should raise put price");
 }
 
+void test_tiny_at_the_money_volatility() {
+    const pricer::OptionSpec option{pricer::OptionKind::Call, 100, 100, 1, 0, 0, 1e-20};
+    require_near(pricer::black_scholes(option), 3.989422804014327e-19, 1e-33,
+                 "ATM formula preserves the small positive time value");
+}
+
 }  // namespace
 
 int main() {
@@ -175,5 +181,6 @@ int main() {
     test_zero_volatility();
     test_invalid_parameters();
     test_dividend_yield();
+    test_tiny_at_the_money_volatility();
     return 0;
 }
