@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "source_commit": "a49a57fa54a9ec20f3323bf7dff084e8b288784b",
+  "source_archive": {
+    "path": "source/pricer-a49a57fa54a9ec20f3323bf7dff084e8b288784b.tar.gz",
+    "sha256": "333418c20810d76ad5fa1403eb96492b1dca159bbabdfe9418b2f1ee00d2218a",
+    "bytes": 29919
+  },
+  "raw_results": {
+    "path": "pricer-results-a49a57fa54a9ec20f3323bf7dff084e8b288784b.zip",
+    "sha256": "bae8960c47fad120a4d8b3b749ac63d75952dab7dc2f23b792820c9a5d3af275",
+    "bytes": 1343907,
+    "run_id": "87cedc05-cd97-43bf-954b-eaa7a4db02a6",
+    "collected_at": "2026-12-16T20:57:18.715039+00:00"
+  },
+  "environment": {
+    "gpu": "Tesla T4",
+    "compute_capability": "7.5",
+    "sm_count": 40,
+    "driver": "580.82.07",
+    "cuda": "13.0.88",
+    "nsight_compute": "2025.3.1"
+  },
+  "benchmark": {
+    "path_counts": [
+      10000,
+      100000,
+      1000000,
+      10000000
+    ],
+    "warmups_per_case": 3,
+    "measured_trials_per_case": 10,
+    "seeds": [
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51
+    ],
+    "timing_scope": "warm_invocation",
+    "successful_trials": 120,
+    "interval_hits": 118
+  },
+  "profiling": {
+    "path_count": 1048576,
+    "seed": 42,
+    "reports": [
+      "naive-payoff",
+      "optimized-fused",
+      "optimized-reduction"
+    ]
+  },
+  "derived_files": {
+    "summary.csv": "5f17c0654c975f9b54a3a0b36de65703b6f78dd92ff74c7bae7c2b5c498ec63b",
+    "audit.json": "67a98dfc90e2591d04466d211289225fa021c9f990005ee446c4924bffa74a8c",
+    "profile-summary.csv": "d3ca8d1ec378640009831da7b014e2848177c7074ebe95573f7135afb98a16d8",
+    "performance.svg": "d5cb879965744046b52c43cf60e21f4b1fe28039553b95dd2d24159dddb3a6d1",
+    "performance.png": "83694d3142ba6a674c532038edc2bc51698e3e12428305f1c8443cd45c46193e",
+    "convergence.svg": "d5d81408912caca1b7565518095cc00cfc73cec95ce9f149b717d6b92996219e",
+    "convergence.png": "c96a63dc33fb62c3d073e3d09e0f2ce1d2357c868852c8fd9293e164e0dff3b9",
+    "profile/naive-payoff.csv": "833e033ab09b649c005a99d6ae7b7a5b294b1f7c3308306052599aa429a6fc15",
+    "profile/optimized-fused.csv": "48dce9336457b64de7660c9b4eac6804095c69db3a7319783a900f42f0a5192c",
+    "profile/optimized-reduction.csv": "b0823fa39f98db9732970fdb59e72832db3f503f31adb82e7aaa59d4797e62d4"
+  }
+}
